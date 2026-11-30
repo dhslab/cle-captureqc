@@ -13,7 +13,7 @@
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 */
 
-include { CLE-CAPTUREQC  } from './workflows/cle-captureqc'
+include { CAPTUREQC               } from './workflows/captureqc'
 include { PIPELINE_INITIALISATION } from './subworkflows/local/utils_nfcore_cle-captureqc_pipeline'
 include { PIPELINE_COMPLETION     } from './subworkflows/local/utils_nfcore_cle-captureqc_pipeline'
 /*
@@ -25,7 +25,7 @@ include { PIPELINE_COMPLETION     } from './subworkflows/local/utils_nfcore_cle-
 //
 // WORKFLOW: Run main analysis pipeline depending on type of input
 //
-workflow DHSLAB_CLE-CAPTUREQC {
+workflow DHSLAB_CAPTUREQC {
 
     take:
     samplesheet // channel: samplesheet read in from --input
@@ -35,11 +35,11 @@ workflow DHSLAB_CLE-CAPTUREQC {
     //
     // WORKFLOW: Run pipeline
     //
-    CLE-CAPTUREQC (
+    CAPTUREQC (
         samplesheet
     )
     emit:
-    multiqc_report = CLE-CAPTUREQC.out.multiqc_report // channel: /path/to/multiqc_report.html
+    multiqc_report = CAPTUREQC.out.multiqc_report // channel: /path/to/multiqc_report.html
 }
 /*
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -68,7 +68,7 @@ workflow {
     //
     // WORKFLOW: Run main workflow
     //
-    DHSLAB_CLE-CAPTUREQC (
+    DHSLAB_CAPTUREQC (
         PIPELINE_INITIALISATION.out.samplesheet
     )
     //
@@ -81,7 +81,7 @@ workflow {
         params.outdir,
         params.monochrome_logs,
         params.hook_url,
-        DHSLAB_CLE-CAPTUREQC.out.multiqc_report
+        DHSLAB_CAPTUREQC.out.multiqc_report
     )
 }
 
