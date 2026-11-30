@@ -1,0 +1,9 @@
+.nextflow*
+work/
+results/
+.DS_Store
+testing/
+testing*
+*.pyc
+null/
+.dir_bash_history

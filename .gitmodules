@@ -1,0 +1,3 @@
+[submodule "cle-mopath-nflib"]
+	path = cle-mopath-nflib
+	url = https://github.com/dhslab/cle-mopath-nflib.git
