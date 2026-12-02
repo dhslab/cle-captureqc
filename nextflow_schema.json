@@ -79,7 +79,7 @@
                     "type": "string",
                     "format": "file-path",
                     "pattern": "^\\S+\\.xlsx$",
-                    "description": "Lab sample spreadsheet (xlsx) with a 'QC Metrics' sheet; its rows are the sample columns of the QC and Genoox workbooks.",
+                    "description": "Wet lab QC spreadsheet (xlsx, e.g. <date>_QCMetrics_SOMA-Exome-cGS.xlsx) with a 'QC Metrics' sheet. Rows whose 'SAMPLE ID' matches a samplesheet id are written to the 'QC Metrics - qPCR' sheet of the Genoox workbook (uploaded to S3 with --aws_s3_upload) and added to the QC workbook. Every sample must have a row. The Genoox workbook is only made when this is given.",
                     "fa_icon": "fas fa-file-excel"
                 }
             }

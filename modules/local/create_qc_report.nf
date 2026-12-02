@@ -39,8 +39,9 @@ process CREATE_QC_REPORT {
     """
 
     stub:
+    def genoox = qc_spreadsheet ? "\"${batch_name}_Genoox.xlsx\"" : ""
     """
-    touch "${batch_name}_QC.xlsx" "${batch_name}_Genoox.xlsx"
+    touch "${batch_name}_QC.xlsx" ${genoox}
 
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":

@@ -110,10 +110,14 @@ workflow CAPTUREQC {
         ? channel.fromPath(params.haplotect_file, checkIfExists: true).collect()
         : channel.empty()
 
-    // Lab sample spreadsheet with a 'QC Metrics' sheet, used for the QC and Genoox workbooks
+    // Wet lab QC spreadsheet ('QC Metrics' sheet); rows matching the samplesheet ids go to the
+    // 'QC Metrics - qPCR' sheet of the Genoox workbook, which is only made when this is given
     def ch_qc_spreadsheet = params.qc_spreadsheet
         ? channel.fromPath(params.qc_spreadsheet, checkIfExists: true).collect()
         : []
+    if (params.aws_s3_upload && !params.qc_spreadsheet) {
+        log.warn("params.aws_s3_upload is set but params.qc_spreadsheet is not: no Genoox QC workbook will be made or uploaded.")
+    }
 
     // Assay QC metrics and thresholds as JSON
     def ch_assay_qc_parameters_json = channel
