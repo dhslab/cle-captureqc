@@ -1,0 +1,38 @@
+name: Make tagged release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag name (e.g. v1.0.0 or mytag)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Remove unnecessary files
+        run: |
+          git rm -r --ignore-unmatch assets/stub
+
+      - name: Commit and tag
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Trimmed release ${TAG}"
+          git tag "${TAG}"
+          git push origin "refs/tags/${TAG}"
+
+      - name: Create GitHub Release (optional)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: gh release create "${TAG}" --title "${TAG}" --generate-notes
