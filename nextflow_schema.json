@@ -19,10 +19,10 @@
                     "type": "string",
                     "format": "file-path",
                     "exists": true,
-                    "description": "Path to the mastersheet (CSV/TSV) with one row per sample.",
-                    "help_text": "Column 'id' plus demux (flowcell, lanes, index), FASTQ (read1/read2, fastq_list, demux_path), BAM/CRAM or dragen_path inputs. Parsed by the cle-mopath-nflib PARSE_INPUT_SAMPLESHEET module.",
+                    "description": "Path to the mastersheet (CSV/TSV/XLSX) with one row per sample, or an MGI XLSX samplesheet or lab demux sheet.",
+                    "help_text": "Column 'id' plus demux (flowcell, lanes, index), FASTQ (read1/read2, fastq_list, demux_path), BAM/CRAM or dragen_path inputs. XLSX sheets are converted to CSV first; parsed by the cle-mopath-nflib PREPARE_INPUT module.",
                     "fa_icon": "fas fa-file-csv",
-                    "pattern": "^\\S+\\.(csv|tsv)$"
+                    "pattern": "^\\S+\\.(csv|tsv|xlsx)$"
                 },
                 "sample_info": {
                     "type": "string",
@@ -49,10 +49,25 @@
                     "description": "Perform DRAGEN alignment.",
                     "default": true
                 },
+                "realign": {
+                    "type": "boolean",
+                    "description": "Realign samples given by dragen_path, using the CRAM (or BAM) in that folder, instead of only re-running the QC.",
+                    "help_text": "Looks for <id>.cram, then the only *.cram in dragen_path, then <id>.bam or the only *.bam.",
+                    "default": false
+                },
+                "run_analysis": {
+                    "type": "boolean",
+                    "description": "Run coverage, Haplotect and QC metrics, and build the QC report.",
+                    "default": true
+                },
                 "assay": {
                     "type": "string",
-                    "description": "Name of Assay/Procedure (regex of accepted assay names).",
+                    "description": "Sample_Project to process (plain text, not a regex; case-insensitive). Selects lab demux-sheet rows and the onboard BCLConvert Sample_Project folder.",
                     "default": "CaptureQC"
+                },
+                "assay_procedure_name": {
+                    "type": "string",
+                    "description": "Optional regex matched against the Procedure column of --sample_info to look up patient information. When not set, Procedure must contain --assay."
                 },
                 "assay_code": {
                     "type": "string",

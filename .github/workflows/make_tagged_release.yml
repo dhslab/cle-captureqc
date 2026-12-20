@@ -10,20 +10,137 @@ on:
 
 permissions:
   contents: write
+  packages: write   # to tag the cle-mopath-nflib container images in ghcr.io
 
 jobs:
   release:
     runs-on: ubuntu-latest
+    env:
+      TAG: ${{ inputs.tag }}
+      RELEASE_TAG: captureqc-${{ inputs.tag }}   # tag given to the nflib commit and images
     steps:
       - uses: actions/checkout@v4
+
+      # Everything this release depends on gets the tag captureqc-<tag>:
+      #   * the cle-mopath-nflib commit pinned by the submodule, so the shared library has a
+      #     readable name for it and the commit is kept;
+      #   * the container images named in that commit's conf/mopath.config, so the release
+      #     still names the same images if a date tag (eg dev_261220) is rebuilt later.
+      # All checks run before anything is created, and all of this runs before the
+      # captureqc tag, so a failure leaves no captureqc release behind.
+      #
+      # Needs:
+      #   * secret NFLIB_RELEASE_TOKEN: a token with Contents read/write on cle-mopath-nflib
+      #     (the workflow's own GITHUB_TOKEN can only write to this repository);
+      #   * write access for this repository to each image, set in the package settings in
+      #     GitHub (Package settings > Manage Actions access > add cle-captureqc, role Write).
+      - name: Find the cle-mopath-nflib commit and container images
+        env:
+          GH_TOKEN: ${{ secrets.NFLIB_RELEASE_TOKEN }}
+        run: |
+          if [ -z "${GH_TOKEN}" ]; then
+            echo "::error::Secret NFLIB_RELEASE_TOKEN is not set"; exit 1
+          fi
+          NFLIB_SHA=$(git ls-tree HEAD cle-mopath-nflib | awk '{print $3}')
+          if [ -z "${NFLIB_SHA}" ]; then
+            echo "::error::No cle-mopath-nflib submodule commit found"; exit 1
+          fi
+          CONFIG=$(gh api -H "Accept: application/vnd.github.raw" \
+            "repos/dhslab/cle-mopath-nflib/contents/conf/mopath.config?ref=${NFLIB_SHA}")
+          IMAGES=$(echo "${CONFIG}" \
+            | grep -oE 'ghcr\.io/dhslab/cle-mopath-nflib/[A-Za-z0-9._/-]+:[A-Za-z0-9._-]+' | sort -u)
+          if [ -z "${IMAGES}" ]; then
+            echo "::error::No ghcr.io/dhslab/cle-mopath-nflib images found in conf/mopath.config"; exit 1
+          fi
+          echo "cle-mopath-nflib ${NFLIB_SHA}; images:"; echo "${IMAGES}"
+          echo "NFLIB_SHA=${NFLIB_SHA}" >> "${GITHUB_ENV}"
+          echo "NOTES=${RUNNER_TEMP}/release_notes.md" >> "${GITHUB_ENV}"
+          { echo "IMAGES<<EOF"; echo "${IMAGES}"; echo "EOF"; } >> "${GITHUB_ENV}"
+
+      - name: Check that none of the release tags exist yet
+        env:
+          GH_TOKEN: ${{ secrets.NFLIB_RELEASE_TOKEN }}
+        run: |
+          if [ -n "$(git ls-remote --tags origin "refs/tags/${TAG}")" ]; then
+            echo "::error::Tag ${TAG} already exists in ${{ github.repository }}"; exit 1
+          fi
+          echo "${{ github.token }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          if gh api "repos/dhslab/cle-mopath-nflib/git/ref/tags/${RELEASE_TAG}" >/dev/null 2>&1; then
+            echo "::error::cle-mopath-nflib tag ${RELEASE_TAG} already exists"; exit 1
+          fi
+          for IMAGE in ${IMAGES}; do
+            if docker buildx imagetools inspect "${IMAGE%:*}:${RELEASE_TAG}" >/dev/null 2>&1; then
+              echo "::error::Image ${IMAGE%:*}:${RELEASE_TAG} already exists"; exit 1
+            fi
+            docker buildx imagetools inspect "${IMAGE}" >/dev/null \
+              || { echo "::error::Image ${IMAGE} not found"; exit 1; }
+          done
+
+      - name: Tag cle-mopath-nflib at the pinned commit
+        env:
+          GH_TOKEN: ${{ secrets.NFLIB_RELEASE_TOKEN }}
+        run: |
+          gh api repos/dhslab/cle-mopath-nflib/git/refs \
+            -f ref="refs/tags/${RELEASE_TAG}" -f sha="${NFLIB_SHA}" >/dev/null
+          echo "Tagged cle-mopath-nflib ${NFLIB_SHA} as ${RELEASE_TAG}"
+          {
+            echo "## Versions"
+            echo ""
+            echo "- cle-mopath-nflib: \`${RELEASE_TAG}\` (\`${NFLIB_SHA}\`)"
+          } > "${NOTES}"
+
+      # Adds a tag to the existing image (all platforms); nothing is rebuilt.
+      - name: Tag the container images
+        run: |
+          echo "${{ github.token }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          for IMAGE in ${IMAGES}; do
+            NEW="${IMAGE%:*}:${RELEASE_TAG}"
+            docker buildx imagetools create --tag "${NEW}" "${IMAGE}"
+            DIGEST=$(docker buildx imagetools inspect "${NEW}" --format '{{json .Manifest}}' | jq -r .digest)
+            echo "Tagged ${IMAGE} as ${NEW} (${DIGEST})"
+            echo "- \`${NEW}\` (from \`${IMAGE}\`; \`${DIGEST}\`)" >> "${NOTES}"
+          done
+
+      # In the release commit, point the pipeline at the tagged images and set its
+      # version. conf/mopath_release.config is included last in nextflow.config and is
+      # empty on branches.
+      - name: Write conf/mopath_release.config
+        run: |
+          {
+            echo "/*"
+            echo "    Release settings for ${TAG} -- DO NOT EDIT BY HAND"
+            echo "    Set automatically on release by .github/workflows/make_tagged_release.yml."
+            echo "    Images are the cle-mopath-nflib images tagged ${RELEASE_TAG}"
+            echo "    (cle-mopath-nflib commit ${NFLIB_SHA})."
+            echo "*/"
+            echo ""
+            echo "params {"
+            for IMAGE in ${IMAGES}; do
+              case "$(basename "${IMAGE%:*}")" in
+                docker-mopathtools) PARAM=mopath_tools_container ;;
+                docker-vep*)        PARAM=mopath_vep_container ;;
+                *) echo "::warning::No parameter for ${IMAGE}; not set" >&2; continue ;;
+              esac
+              echo "    ${PARAM} = \"${IMAGE%:*}:${RELEASE_TAG}\""
+            done
+            echo "}"
+            echo ""
+            echo "manifest {"
+            echo "    version = \"${TAG}\""
+            echo "}"
+          } > conf/mopath_release.config
+          cat conf/mopath_release.config
+          for PARAM in mopath_tools_container mopath_vep_container; do
+            grep -q "${PARAM} = " conf/mopath_release.config \
+              || { echo "::error::${PARAM} was not set"; exit 1; }
+          done
+          git add conf/mopath_release.config
 
       - name: Remove unnecessary files
         run: |
           git rm -r --ignore-unmatch assets/stub
 
       - name: Commit and tag
-        env:
-          TAG: ${{ inputs.tag }}
         run: |
           git config user.name  "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -34,5 +151,4 @@ jobs:
       - name: Create GitHub Release (optional)
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ inputs.tag }}
-        run: gh release create "${TAG}" --title "${TAG}" --generate-notes
+        run: gh release create "${TAG}" --title "${TAG}" --notes-file "${NOTES}" --generate-notes

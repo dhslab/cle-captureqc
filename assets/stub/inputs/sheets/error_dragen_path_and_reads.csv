@@ -1,0 +1,3 @@
+id,sex,dragen_path,read1,read2
+CQ-STUB-1,female,assets/stub/dragen_path/CQ-STUB-1,,
+CQ-STUB-1,female,,assets/stub/demux_fastq/CQ-STUB-1_S1_L008_R1_001.fastq.gz,assets/stub/demux_fastq/CQ-STUB-1_S1_L008_R2_001.fastq.gz

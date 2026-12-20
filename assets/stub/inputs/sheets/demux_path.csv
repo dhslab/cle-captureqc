@@ -1,0 +1,3 @@
+id,sex,demux_path
+CQ-STUB-1,female,assets/stub/demux_fastq
+CQ-STUB-2,male,assets/stub/demux_fastq

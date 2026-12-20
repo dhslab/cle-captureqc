@@ -1,0 +1,3 @@
+RGID,RGSM,RGLB,Lane,Read1File,Read2File
+TAATGTGTCT.TATGCCTTAC.1,CQ-STUB-1,UnknownLibrary,1,../CaptureQC/CQ-STUB-1_S1_L001_R1_001.fastq.gz,../CaptureQC/CQ-STUB-1_S1_L001_R2_001.fastq.gz
+TAATGTGTCT.TATGCCTTAC.2,CQ-STUB-1,UnknownLibrary,2,../CaptureQC/CQ-STUB-1_S1_L002_R1_001.fastq.gz,../CaptureQC/CQ-STUB-1_S1_L002_R2_001.fastq.gz

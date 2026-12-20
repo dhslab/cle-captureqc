@@ -1,0 +1,2 @@
+id,sex,fastq_list
+NOT-IN-LIST,female,assets/stub/demux_fastq/fastq_list.csv

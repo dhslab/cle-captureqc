@@ -1,0 +1,5 @@
+id,sex,fastq_list
+CQ-STUB-1,female,assets/stub/demux_fastq/fastq_list_1.csv
+CQ-STUB-1,female,assets/stub/demux_fastq/fastq_list_2.csv
+CQ-STUB-2,male,assets/stub/demux_fastq/fastq_list_1.csv
+CQ-STUB-2,male,assets/stub/demux_fastq/fastq_list_2.csv

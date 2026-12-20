@@ -1,88 +1,117 @@
 # dhslab/cle-captureqc
 
-[![Open in GitHub Codespaces](https://img.shields.io/badge/Open_In_GitHub_Codespaces-black?labelColor=grey&logo=github)](https://github.com/codespaces/new/dhslab/cle-captureqc)
-[![GitHub Actions CI Status](https://github.com/dhslab/cle-captureqc/actions/workflows/nf-test.yml/badge.svg)](https://github.com/dhslab/cle-captureqc/actions/workflows/nf-test.yml)
-[![GitHub Actions Linting Status](https://github.com/dhslab/cle-captureqc/actions/workflows/linting.yml/badge.svg)](https://github.com/dhslab/cle-captureqc/actions/workflows/linting.yml)[![Cite with Zenodo](http://img.shields.io/badge/DOI-10.5281/zenodo.XXXXXXX-1073c8?labelColor=000000)](https://doi.org/10.5281/zenodo.XXXXXXX)
-[![nf-test](https://img.shields.io/badge/unit_tests-nf--test-337ab7.svg)](https://www.nf-test.com)
+[![GitHub Actions Linting Status](https://github.com/dhslab/cle-captureqc/actions/workflows/linting.yml/badge.svg)](https://github.com/dhslab/cle-captureqc/actions/workflows/linting.yml)
 
-[![Nextflow](https://img.shields.io/badge/version-%E2%89%A525.04.0-green?style=flat&logo=nextflow&logoColor=white&color=%230DC09D&link=https%3A%2F%2Fnextflow.io)](https://www.nextflow.io/)
-[![nf-core template version](https://img.shields.io/badge/nf--core_template-3.5.2-green?style=flat&logo=nfcore&logoColor=white&color=%2324B064&link=https%3A%2F%2Fnf-co.re)](https://github.com/nf-core/tools/releases/tag/3.5.2)
-[![run with conda](http://img.shields.io/badge/run%20with-conda-3EB049?labelColor=000000&logo=anaconda)](https://docs.conda.io/en/latest/)
+[![Nextflow](https://img.shields.io/badge/nextflow%20DSL2-%E2%89%A525.04.0-23aa62.svg)](https://www.nextflow.io/)
 [![run with docker](https://img.shields.io/badge/run%20with-docker-0db7ed?labelColor=000000&logo=docker)](https://www.docker.com/)
-[![run with singularity](https://img.shields.io/badge/run%20with-singularity-1d355c.svg?labelColor=000000)](https://sylabs.io/docs/)
-[![Launch on Seqera Platform](https://img.shields.io/badge/Launch%20%F0%9F%9A%80-Seqera%20Platform-%234256e7)](https://cloud.seqera.io/launch?pipeline=https://github.com/dhslab/cle-captureqc)
+[![run with apptainer](https://img.shields.io/badge/run%20with-apptainer-1d355c.svg?labelColor=000000)](https://apptainer.org/)
 
 ## Introduction
 
-**dhslab/cle-captureqc** is a bioinformatics pipeline that ...
+**dhslab/cle-captureqc** is the Nextflow pipeline for sequencing QC of capture libraries (the SOMA panel by default). It aligns each sample with the [Illumina DRAGEN Bio-IT Platform](https://support.illumina.com/sequencing/sequencing_software/dragen-bio-it-platform.html) (4.3.6), measures coverage over the capture targets and contamination (Haplotect), and writes a batch QC workbook. When the wet lab's QC spreadsheet is given, it also writes a Genoox workbook and can upload it, with the sample FASTQs, to the Genoox S3 bucket.
 
-<!-- TODO nf-core:
-   Complete this sentence with a 2-3 sentence summary of what types of data the pipeline ingests, a brief overview of the
-   major pipeline sections and the types of output it produces. You're giving an overview to someone new
-   to nf-core here, in 15-20 seconds. For an example, see https://github.com/nf-core/rnaseq/blob/master/README.md#introduction
--->
+There is no variant analysis or clinical report: DRAGEN runs with SV, CNV, MSI, TMB, mutational signatures and virus detection turned off.
 
-<!-- TODO nf-core: Include a figure that guides the user through the major workflow steps. Many nf-core
-     workflows use the "tube map" design for that. See https://nf-co.re/docs/guidelines/graphic_design/workflow_diagrams#examples for examples.   -->
-<!-- TODO nf-core: Fill in short bullet-pointed list of the default steps in the pipeline -->2. Present QC for raw reads ([`MultiQC`](http://multiqc.info/))
+## Pipeline summary
 
-## Usage
+1. **Parse the input sheet** (`--input`, CSV/TSV/XLSX). Patient sex can be filled in from the accession log (`--sample_info`). Each sample is sent to the right entry point based on its columns.
+2. **Demultiplex** (optional). For samples with a run folder (a `run_directory` column in the sheet, or `--illumina_rundir`), uses the FASTQs from the instrument's onboard demultiplexing where they exist, and runs DRAGEN BCL conversion (`--run_demux true`) for the other samples. One batch can combine several flowcells.
+3. **Align** with DRAGEN over the capture targets (UMI-aware).
+4. **QC each sample:** coverage over the targets, Haplotect contamination, and the DRAGEN, coverage and Haplotect metrics collected into one JSON per sample.
+5. **Batch QC report:**
+   - `<batch>_QC.xlsx`: one row per sample, with metrics outside the assay thresholds highlighted;
+   - `<batch>_Genoox.xlsx`, when the wet-lab QC spreadsheet (`--qc_spreadsheet`) is given;
+   - optionally, upload of the FASTQs and the Genoox workbook to S3 (`--aws_s3_upload`).
 
-> [!NOTE]
-> If you are new to Nextflow and nf-core, please refer to [this page](https://nf-co.re/docs/usage/installation) on how to set-up Nextflow. Make sure to [test your setup](https://nf-co.re/docs/usage/introduction#how-to-run-a-pipeline) with `-profile test` before running the workflow on actual data.
+The shared modules and Python tools come from the [`cle-mopath-nflib`](https://github.com/dhslab/cle-mopath-nflib) git submodule and its containers (`docker-mopathtools`, `docker-vep113`). A tagged release also tags the nflib commit and both images `captureqc-<tag>` and pins the release to them; see [Releases](docs/usage.md#releases).
 
-<!-- TODO nf-core: Describe the minimum required steps to execute the pipeline, e.g. how to prepare samplesheets.
-     Explain what rows and columns represent. For instance (please edit as appropriate):
+## Quick start
 
-First, prepare a samplesheet with your input data that looks as follows:
-
-`samplesheet.csv`:
-
-```csv
-sample,fastq_1,fastq_2
-CONTROL_REP1,AEG588A1_S1_L002_R1_001.fastq.gz,AEG588A1_S1_L002_R2_001.fastq.gz
-```
-
-Each row represents a fastq file (single-end) or a pair of fastq files (paired end).
-
--->
-
-Now, you can run the pipeline using:
-
-<!-- TODO nf-core: update the following command to include all required parameters for a minimal example -->
+Needs Nextflow 25.04 or later. Clone with the submodule:
 
 ```bash
-nextflow run dhslab/cle-captureqc \
-   -profile <docker/singularity/.../institute> \
-   --input samplesheet.csv \
-   --outdir <OUTDIR>
+git clone --recurse-submodules git@github.com:dhslab/cle-captureqc.git
+# or, in an existing clone:
+git submodule update --init
 ```
 
+The capture targets, Haplotect sites and QC thresholds are the defaults in `nextflow.config` and `assets/data/`, so no assay profile is needed.
+
+Full run on RIS Compute2 (Slurm + Apptainer), from a demultiplexing sheet and run folder, with the wet-lab QC sheet:
+
+```bash
+nextflow run main.nf \
+  -profile ris2 \
+  --input demux_sheet.csv \
+  --illumina_rundir <RUN FOLDER> \
+  --run_demux true \
+  --demux_outdir <DEMUX DIR> \
+  --qc_spreadsheet <yyyymmdd>_QCMetrics_SOMA-Exome-cGS.xlsx \
+  --batch_name 20261220_CaptureQC \
+  --outdir <OUTDIR>
+```
+
+QC only, from existing DRAGEN output (a `dragen_path` column in the sheet):
+
+```bash
+nextflow run main.nf \
+  -profile ris2 \
+  --input analysis_mastersheet.csv \
+  --qc_spreadsheet <QC SHEET.xlsx> \
+  --outdir <OUTDIR>
+```
+
+Add `--aws_s3_upload` to send the FASTQs and the Genoox workbook to Genoox.
+
+On Compute1 (LSF), use `ris` plus one of `dragen3` … `dragen6` in place of `ris2`.
+
+See [docs/usage.md](docs/usage.md) for:
+- input sheet formats and every entry point, including `--realign`;
+- the wet-lab QC spreadsheet and the S3 upload;
+- profiles, parameters and releases.
+
+To check input handling after a change, run the stub input tests (one case per input type; no references or DRAGEN needed):
+
+```bash
+python3 assets/stub/inputs/run_input_tests.py --profile docker
+```
+
+See [assets/stub/inputs/README.md](assets/stub/inputs/README.md).
+
 > [!WARNING]
-> Please provide pipeline parameters via the CLI or Nextflow `-params-file` option. Custom config files including those provided by the `-c` Nextflow option can be used to provide any configuration _**except for parameters**_; see [docs](https://nf-co.re/docs/usage/getting_started/configuration#custom-configuration-files).
+> Give pipeline parameters on the command line or with `-params-file`. Use `-c` config files only for resources and infrastructure, not parameters.
+
+## Pipeline output
+
+- `<OUTDIR>/<batch>_QC.xlsx` and, with `--qc_spreadsheet`, `<OUTDIR>/<batch>_Genoox.xlsx`;
+- `<OUTDIR>/<sample id>/`: the DRAGEN output (when aligned in this run), coverage, Haplotect and `<id>.qc_metrics.json`;
+- `<OUTDIR>/pipeline_info/`: run reports, DRAGEN usage and, after an upload, the S3 manifest.
+
+See [docs/output.md](docs/output.md).
+
+## Documentation
+
+| Page | Contents |
+|---|---|
+| [docs/usage.md](docs/usage.md) | Inputs, QC spreadsheet, S3 upload, profiles, parameters, releases |
+| [assets/stub/inputs/README.md](assets/stub/inputs/README.md) | Stub tests for every input type |
+| [docs/output.md](docs/output.md) | Output files |
+| [CHANGELOG.md](CHANGELOG.md) | Changes by version |
+| [`nextflow_schema.json`](nextflow_schema.json) | All parameters with descriptions and defaults (`nextflow run main.nf --help`) |
 
 ## Credits
 
 dhslab/cle-captureqc was originally written by David Spencer.
 
-We thank the following people for their extensive assistance in the development of this pipeline:
-
-<!-- TODO nf-core: If applicable, make list of people who have also contributed -->
-
 ## Contributions and Support
 
-If you would like to contribute to this pipeline, please see the [contributing guidelines](.github/CONTRIBUTING.md).
+To contribute, see the [contributing guidelines](.github/CONTRIBUTING.md).
 
 ## Citations
 
-<!-- TODO nf-core: Add citation for pipeline after first release. Uncomment lines below and update Zenodo doi and badge at the top of this file. -->
-<!-- If you use dhslab/cle-captureqc for your analysis, please cite it using the following doi: [10.5281/zenodo.XXXXXX](https://doi.org/10.5281/zenodo.XXXXXX) -->
+References for the tools the pipeline uses are listed in [`CITATIONS.md`](CITATIONS.md).
 
-<!-- TODO nf-core: Add bibliography of tools and data used in your pipeline -->
-
-An extensive list of references for the tools used by the pipeline can be found in the [`CITATIONS.md`](CITATIONS.md) file.
-
-This pipeline uses code and infrastructure developed and maintained by the [nf-core](https://nf-co.re) community, reused here under the [MIT license](https://github.com/nf-core/tools/blob/main/LICENSE).
+This pipeline uses code and infrastructure developed and maintained by the [nf-core](https://nf-co.re) community, reused here under the [MIT license](https://github.com/nf-core/tools/blob/main/LICENSE):
 
 > **The nf-core framework for community-curated bioinformatics pipelines.**
 >

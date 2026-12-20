@@ -16,7 +16,7 @@ COLLECT_QC_METRICS module (collect_qc.py) and writes:
                        wet lab QC spreadsheet (--qc-spreadsheet) is given.
 
 The batch samples are the ids in the sample metadata CSV made by
-PARSE_INPUT_SAMPLESHEET (--metadata, column 'id'), in that order.
+PREPARE_INPUT (--metadata, column 'id'), in that order.
 
 The wet lab QC spreadsheet (e.g. <date>_QCMetrics_SOMA-Exome-cGS.xlsx) has a
 'QC Metrics' sheet with one row per sample, which may cover more samples
@@ -71,7 +71,7 @@ def parse_args():
     parser.add_argument("-q", "--qc-json", nargs="+", required=True, help="Per-sample <id>.qc_metrics.json files from collect_qc.py")
     parser.add_argument("-p", "--qc-parameters", required=True, help="Assay QC parameters JSON (params.assay_qc_parameters)")
     parser.add_argument("-b", "--batch", required=True, help="Batch name, used for the output file names")
-    parser.add_argument("-m", "--metadata", help="Sample metadata CSV from PARSE_INPUT_SAMPLESHEET (column 'id')")
+    parser.add_argument("-m", "--metadata", help="Sample metadata CSV from PREPARE_INPUT (column 'id')")
     parser.add_argument("-s", "--qc-spreadsheet", help="Wet lab QC spreadsheet (xlsx) with a 'QC Metrics' sheet (column 'SAMPLE ID')")
     parser.add_argument("-o", "--outdir", default=".", help="Output directory [default: .]")
     parser.add_argument("--no-genoox", action="store_true", help="Do not write the Genoox workbook")

@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="utf-8"?>
+<RunParameters xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+  <Side>A</Side>
+  <Application>NovaSeqXSeries Control Software</Application>
+  <SystemSuiteVersion>1.2.0.28691</SystemSuiteVersion>
+  <OutputFolder>//storage1.ris.wustl.edu/gtac-mgi/Active/Illumina_production/Data/20240119_LH00180_0078_A22H2K7LT3</OutputFolder>
+  <CloudUploadMode>RunMonitoring</CloudUploadMode>
+  <RunSetupMode>LocalOrchestrated</RunSetupMode>
+  <SecondaryAnalysisMode>LocalAnalysis</SecondaryAnalysisMode>
+  <InstrumentType>NovaSeqXPlus</InstrumentType>
+  <InstrumentSerialNumber>LH00180</InstrumentSerialNumber>
+  <RunId>20240119_LH00180_0078_A22H2K7LT3</RunId>
+  <RunCounter>78</RunCounter>
+  <RecipeName>10B Sequencing</RecipeName>
+  <RecipeVersion>10B-01.02.02</RecipeVersion>
+  <ExperimentName>22H2K7LT3_19Jan2024_CLE</ExperimentName>
+  <FlowCellName>NovaSeqXSeries B3</FlowCellName>
+  <FlowCellType>NovaSeqXSeriesB3</FlowCellType>
+  <ConsumableInfo>
+    <ConsumableInfo>
+      <SerialNumber>LC4075390-LC3</SerialNumber>
+      <LotNumber>20804470</LotNumber>
+      <PartNumber>20066614</PartNumber>
+      <ExpirationDate>2025-05-06T00:00:00-05:00</ExpirationDate>
+      <Type>Reagent</Type>
+      <Mode>3</Mode>
+      <Version>1.0</Version>
+      <Name>10B 300c</Name>
+    </ConsumableInfo>
+    <ConsumableInfo>
+      <SerialNumber>LC1029769-LC1</SerialNumber>
+      <LotNumber>1000019103</LotNumber>
+      <PartNumber>20072271</PartNumber>
+      <ExpirationDate>2025-09-13T00:00:00-05:00</ExpirationDate>
+      <Type>SampleTube</Type>
+      <Mode>3</Mode>
+      <Version>1.0</Version>
+      <Name>8 Lane</Name>
+    </ConsumableInfo>
+    <ConsumableInfo>
+      <SerialNumber>LC2025898-LC1</SerialNumber>
+      <LotNumber>18099024</LotNumber>
+      <PartNumber>20081650</PartNumber>
+      <ExpirationDate>2025-04-11T00:00:00-05:00</ExpirationDate>
+      <Type>Lyo</Type>
+      <Mode>3</Mode>
+      <Version>1.0</Version>
+      <Name>Mid</Name>
+    </ConsumableInfo>
+    <ConsumableInfo>
+      <SerialNumber>LC2311140454-1</SerialNumber>
+      <LotNumber>23111001</LotNumber>
+      <PartNumber>20089853</PartNumber>
+      <ExpirationDate>2025-05-10T00:00:00-05:00</ExpirationDate>
+      <Type>Buffer</Type>
+      <Mode>3</Mode>
+      <Version>1.0</Version>
+      <Name>Universal</Name>
+    </ConsumableInfo>
+    <ConsumableInfo>
+      <SerialNumber>22H2K7LT3</SerialNumber>
+      <LotNumber>20798499</LotNumber>
+      <PartNumber>20080370</PartNumber>
+      <ExpirationDate>2025-04-01T00:00:00-05:00</ExpirationDate>
+      <Type>FlowCell</Type>
+      <Mode>3</Mode>
+      <Version>1.0</Version>
+      <Name>10B</Name>
+    </ConsumableInfo>
+  </ConsumableInfo>
+  <PlannedReads>
+    <Read ReadName="Read1" Cycles="151" />
+    <Read ReadName="Index1" Cycles="19" />
+    <Read ReadName="Index2" Cycles="10" />
+    <Read ReadName="Read2" Cycles="151" />
+  </PlannedReads>
+  <SecondaryAnalysisInfo>
+    <SecondaryAnalysisInfo>
+      <SecondaryAnalysisPlatformVersion>4.1.23</SecondaryAnalysisPlatformVersion>
+      <SecondaryAnalysisWorkflow>
+        <string>DRAGEN BCL Convert</string>
+      </SecondaryAnalysisWorkflow>
+    </SecondaryAnalysisInfo>
+  </SecondaryAnalysisInfo>
+  <DisableBclCopy>false</DisableBclCopy>
+</RunParameters>

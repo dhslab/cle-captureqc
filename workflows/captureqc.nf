@@ -3,10 +3,12 @@
     IMPORT MODULES / SUBWORKFLOWS / FUNCTIONS
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 */
-include { PARSE_INPUT_SAMPLESHEET          } from '../cle-mopath-nflib/modules/parse_input_samplesheet'
+include { RUN_DIRECTORIES                  } from '../cle-mopath-nflib/subworkflows/run_directories'
+include { PREPARE_INPUT                    } from '../cle-mopath-nflib/modules/prepare_input'
+include { PUBLISH_DEMUX_PATH               } from '../cle-mopath-nflib/modules/publish_demux_path'
 include { DEMULTIPLEX                      } from '../cle-mopath-nflib/subworkflows/demultiplex'
 include { GATHER_ALIGNMENT_SAMPLES         } from '../cle-mopath-nflib/subworkflows/gather_alignment_samples'
-include { DRAGEN_ALIGNMENT_MULTI           } from '../cle-mopath-nflib/modules/dragen_alignment_multi'
+include { DRAGEN_ALIGNMENT_MULTI as DRAGEN_ALIGNMENT } from '../cle-mopath-nflib/modules/dragen_alignment_multi'
 include { COVERAGE_ANALYSIS                } from '../cle-mopath-nflib/modules/coverage_analysis'
 include { ESTIMATE_HAPLOTECT_CONTAMINATION } from '../cle-mopath-nflib/modules/estimate_haplotect_contamination'
 include { COLLECT_QC_METRICS               } from '../cle-mopath-nflib/modules/collect_qc_metrics'
@@ -19,7 +21,7 @@ include { softwareVersionsToYAML           } from '../subworkflows/nf-core/utils
 include { methodsDescriptionText           } from '../subworkflows/local/utils_nfcore_cle-captureqc_pipeline'
 include { MULTIQC                          } from '../modules/nf-core/multiqc/main'
 
-// Parse CSV files from PARSE_INPUT_SAMPLESHEET for each sample into 'meta'
+// Parse CSV files from PREPARE_INPUT for each sample into 'meta'
 def generateMetaFromCsv(csv_file) {
     def lines = csv_file.text.readLines()
     def headers = lines[0].split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/)*.replaceAll(/^"|"$/, '')
@@ -27,7 +29,36 @@ def generateMetaFromCsv(csv_file) {
     return lines.drop(1).collect { line ->
         def fields = line.split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/)*.replaceAll(/^"|"$/, '')
         [headers, fields].transpose().collectEntries { k, v -> v ? [(k): v] : [:] }
-    }.findAll { it }
+    }.findAll { row -> row }
+}
+
+// --realign: add the CRAM (or, failing that, BAM) found in a sample's dragen_path,
+// which GATHER_ALIGNMENT_SAMPLES passes straight to DRAGEN for realignment.
+// Prefers <id>.cram / <id>.bam, else the only *.cram / *.bam in the folder.
+def addDragenAlignmentFile(meta) {
+    if (!meta.dragen_path || meta.cram || meta.bam) {
+        return meta
+    }
+    def dragen_dir = file(meta.dragen_path)
+    if (!dragen_dir.isDirectory()) {
+        error("--realign: dragen_path for sample '${meta.id}' is not a directory: ${meta.dragen_path}")
+    }
+    def found = ['cram', 'bam'].findResult { ext ->
+        def named = file("${dragen_dir}/${meta.id}.${ext}")
+        if (named.exists()) {
+            return [ ext, named ]
+        }
+        def matches = files("${dragen_dir}/*.${ext}")
+        if (matches.size() > 1) {
+            error("--realign: more than one .${ext} file in dragen_path for sample '${meta.id}' (${matches*.name.join(', ')}); give the file in the cram or bam column instead")
+        }
+        return matches ? [ ext, matches[0] ] : null
+    }
+    if (!found) {
+        error("--realign: no .cram or .bam file found in dragen_path for sample '${meta.id}': ${meta.dragen_path}")
+    }
+    log.info("--realign: sample '${meta.id}' will be realigned from ${found[1]}")
+    return meta + [ (found[0]): found[1].toString() ]
 }
 
 /*
@@ -55,10 +86,18 @@ workflow CAPTUREQC {
         error("params.aws_s3_upload is set but params.aws_s3_upload_uri is not.")
     }
 
-    // Illumina run directory
-    def ch_run_directory = params.illumina_rundir
-        ? channel.value(file(params.illumina_rundir, checkIfExists: true).toString())
-        : []
+    // Without these, DRAGEN and the QC steps would be skipped without an error
+    if (!params.targets_bed) {
+        error("No targets BED file given: set --targets_bed")
+    }
+    if (params.run_alignment && !params.refdir) {
+        error("No DRAGEN reference directory given: set --refdir, or turn off --run_alignment")
+    }
+
+    // Illumina run directories: run_directory values in the sheet plus params.illumina_rundir
+    RUN_DIRECTORIES (
+        ch_input_samplesheet
+    )
 
     // Sample information
     def ch_sample_information = params.sample_info
@@ -85,7 +124,7 @@ workflow CAPTUREQC {
     if (params.intermediate_dir?.toString()?.startsWith('/staging')) {
         ch_dragen_intermediate_dir = channel.of(params.intermediate_dir).map { dir -> [ dir, [] ] }.collect()
     } else if (params.intermediate_dir) {
-        ch_dragen_intermediate_dir = channel.fromPath(params.intermediate_dir).map { dir -> [ [], dir ] }.collect()
+        ch_dragen_intermediate_dir = channel.fromPath(params.intermediate_dir, type: 'dir', checkIfExists: true).map { dir -> [ [], dir ] }.collect()
     }
 
     // Assay targets BED file (*.targets.bed.gz: DRAGEN variant calling, UMI and coverage metrics, coverage report)
@@ -134,114 +173,148 @@ workflow CAPTUREQC {
     ch_dragen_output     = channel.empty()
 
     //
-    // MODULE: Parse input samplesheet
+    // MODULE: Parse the input sheet into sample metadata and the samples for each entry point
+    //         (DRAGEN demux, alignment, QC only), and collect onboard-demultiplexed FASTQs
+    //         found in the run directories (demux_path)
     //
-    PARSE_INPUT_SAMPLESHEET (
+    PREPARE_INPUT (
         ch_input_samplesheet,
         ch_sample_information,
-        ch_run_directory
+        RUN_DIRECTORIES.out.run_directories
     )
-    ch_versions = ch_versions.mix(PARSE_INPUT_SAMPLESHEET.out.versions)
+    ch_versions = ch_versions.mix(PREPARE_INPUT.out.versions)
+
+    //
+    // MODULE: Publish onboard-demultiplexed FASTQs (one task per flowcell; none if none were found)
+    //
+    PUBLISH_DEMUX_PATH (
+        PREPARE_INPUT.out.demux_path.flatten()
+    )
 
     //
     // SUBWORKFLOW: Demultiplex samples
     //
     DEMULTIPLEX (
-        PARSE_INPUT_SAMPLESHEET.out.samples_to_demux
+        PREPARE_INPUT.out.samples_to_demux
     )
     ch_versions = ch_versions.mix(DEMULTIPLEX.out.versions)
 
     //
-    // SUBWORKFLOW: Gather alignment samples (BAM/CRAM realignment, mastersheet reads/fastq_list/demux_path,
+    // SUBWORKFLOW: Gather alignment samples (BAM/CRAM realignment, sheet reads/fastq_list/demux_path,
     //              plus demultiplexed samples from DEMULTIPLEX above)
     //
     GATHER_ALIGNMENT_SAMPLES (
-        PARSE_INPUT_SAMPLESHEET.out.samples_to_align.map { csv -> generateMetaFromCsv(csv) }.flatten(),
+        PREPARE_INPUT.out.samples_to_align
+            .map { csv -> generateMetaFromCsv(csv) }
+            .flatten()
+            .map { meta -> params.realign ? addDragenAlignmentFile(meta) : meta },
         DEMULTIPLEX.out.demux_output.ifEmpty([]),
         ch_cram_reference
     )
     ch_versions = ch_versions.mix(GATHER_ALIGNMENT_SAMPLES.out.versions)
 
-    ch_alignment_samples = PARSE_INPUT_SAMPLESHEET.out.sample_metadata
+    ch_alignment_samples = PREPARE_INPUT.out.sample_metadata
         .map { csv -> generateMetaFromCsv(csv) }
         .flatten()
         .map { meta -> [ meta.id, meta ] }
         .join(GATHER_ALIGNMENT_SAMPLES.out.samples)
         .map { _id, meta, reads, fastq_list, alignment_file -> [ meta, reads, fastq_list, alignment_file ] }
 
+    ch_alignment_samples.dump(tag: 'gather_alignment_samples:ch_alignment_samples', pretty: true)
+
     //
     // MODULE: Perform sample alignment
     //
     if (params.run_alignment) {
-        DRAGEN_ALIGNMENT_MULTI (
+        DRAGEN_ALIGNMENT (
             ch_alignment_samples,
             ch_dragen_intermediate_dir,
             ch_dragen_reference_dir,
             ch_dragen_alignment_inputs,
             []
         )
-        ch_dragen_output = ch_dragen_output.mix(DRAGEN_ALIGNMENT_MULTI.out.dragen_output)
-        ch_versions      = ch_versions.mix(DRAGEN_ALIGNMENT_MULTI.out.versions)
-        ch_dragen_usage  = ch_dragen_usage.mix(DRAGEN_ALIGNMENT_MULTI.out.usage)
+        ch_dragen_output = ch_dragen_output.mix(DRAGEN_ALIGNMENT.out.dragen_output)
+        ch_versions      = ch_versions.mix(DRAGEN_ALIGNMENT.out.versions)
+        ch_dragen_usage  = ch_dragen_usage.mix(DRAGEN_ALIGNMENT.out.usage)
+
+        // Output DRAGEN usage information
+        ch_dragen_usage
+            .map { usage_file ->
+                def accession = usage_file.getSimpleName().split("_usage")[0]
+                def data = usage_file.text.split("\\: ").join('\t')
+                return "Accession\tLicense Type\tUsage\n${accession}\t${data}"
+            }
+            .collectFile(
+                name      : "DRAGEN_usage.tsv",
+                keepHeader: true,
+                storeDir  : "${params.outdir}/pipeline_info"
+            )
     }
 
     //
-    // Samples with an existing DRAGEN output directory (mastersheet dragen_path) are only re-analyzed
+    // Samples with an existing DRAGEN output directory (sheet dragen_path) are only re-analyzed
     //
     ch_dragen_output = ch_dragen_output.mix(
-        PARSE_INPUT_SAMPLESHEET.out.samples_to_summarize
+        PREPARE_INPUT.out.samples_to_summarize
             .map { csv -> generateMetaFromCsv(csv) }
             .flatten()
             .filter { meta -> meta.dragen_path }
             .map { meta -> [ meta, file("${meta.dragen_path}/*", checkIfExists: true) ] }
     )
 
-    ch_dragen_crams = ch_dragen_output
-        .map { meta, files -> [ meta, files.findAll { f -> f.name.endsWith('.cram') || f.name.endsWith('.crai') } ] }
+    ch_qc_report     = channel.empty()
+    ch_genoox_report = channel.empty()
 
-    //
-    // MODULE: Coverage over the assay targets
-    //
-    COVERAGE_ANALYSIS (
-        ch_dragen_crams,
-        ch_targets_bed,
-        ch_fasta_reference
-    )
-    ch_versions = ch_versions.mix(COVERAGE_ANALYSIS.out.versions)
+    if (params.run_analysis) {
+        ch_dragen_crams = ch_dragen_output
+            .map { meta, files -> [ meta, files.findAll { f -> f.name.endsWith('.cram') || f.name.endsWith('.crai') } ] }
 
-    //
-    // MODULE: Estimate haplotect contamination
-    //
-    ESTIMATE_HAPLOTECT_CONTAMINATION (
-        ch_dragen_crams,
-        ch_fasta_reference,
-        ch_haplotect_file
-    )
-    ch_versions = ch_versions.mix(ESTIMATE_HAPLOTECT_CONTAMINATION.out.versions)
+        //
+        // MODULE: Coverage over the assay targets
+        //
+        COVERAGE_ANALYSIS (
+            ch_dragen_crams,
+            ch_targets_bed,
+            ch_fasta_reference
+        )
+        ch_versions = ch_versions.mix(COVERAGE_ANALYSIS.out.versions)
 
-    //
-    // MODULE: Collect DRAGEN, coverage and haplotect QC metrics for each sample
-    //
-    COLLECT_QC_METRICS (
-        ch_dragen_output
-            .map { meta, files -> [ meta, files.findAll { f -> f.name.endsWith('.csv') } ] }
-            .join(COVERAGE_ANALYSIS.out.report, failOnMismatch: true, failOnDuplicate: true)
-            .join(ESTIMATE_HAPLOTECT_CONTAMINATION.out.out_file, failOnMismatch: true, failOnDuplicate: true)
-            .map { meta, csvs, coverage, haplotect -> [ meta, [ csvs, coverage, haplotect ].flatten() ] }
-    )
-    ch_versions = ch_versions.mix(COLLECT_QC_METRICS.out.versions)
+        //
+        // MODULE: Estimate haplotect contamination
+        //
+        ESTIMATE_HAPLOTECT_CONTAMINATION (
+            ch_dragen_crams,
+            ch_fasta_reference,
+            ch_haplotect_file
+        )
+        ch_versions = ch_versions.mix(ESTIMATE_HAPLOTECT_CONTAMINATION.out.versions)
 
-    //
-    // MODULE: Batch QC spreadsheet and Genoox workbook
-    //
-    CREATE_QC_REPORT (
-        COLLECT_QC_METRICS.out.qc_report.map { _meta, json -> json }.collect(),
-        PARSE_INPUT_SAMPLESHEET.out.sample_metadata,
-        ch_assay_qc_parameters_json,
-        ch_qc_spreadsheet,
-        batch_name
-    )
-    ch_versions = ch_versions.mix(CREATE_QC_REPORT.out.versions)
+        //
+        // MODULE: Collect DRAGEN, coverage and haplotect QC metrics for each sample
+        //
+        COLLECT_QC_METRICS (
+            ch_dragen_output
+                .map { meta, files -> [ meta, files.findAll { f -> f.name.endsWith('.csv') } ] }
+                .join(COVERAGE_ANALYSIS.out.report, failOnMismatch: true, failOnDuplicate: true)
+                .join(ESTIMATE_HAPLOTECT_CONTAMINATION.out.out_file, failOnMismatch: true, failOnDuplicate: true)
+                .map { meta, csvs, coverage, haplotect -> [ meta, [ csvs, coverage, haplotect ].flatten() ] }
+        )
+        ch_versions = ch_versions.mix(COLLECT_QC_METRICS.out.versions)
+
+        //
+        // MODULE: Batch QC spreadsheet and Genoox workbook
+        //
+        CREATE_QC_REPORT (
+            COLLECT_QC_METRICS.out.qc_report.map { _meta, json -> json }.collect(),
+            PREPARE_INPUT.out.sample_metadata,
+            ch_assay_qc_parameters_json,
+            ch_qc_spreadsheet,
+            batch_name
+        )
+        ch_versions = ch_versions.mix(CREATE_QC_REPORT.out.versions)
+        ch_qc_report     = CREATE_QC_REPORT.out.qc_report
+        ch_genoox_report = CREATE_QC_REPORT.out.genoox_report
+    }
 
     //
     // MODULE: Upload sample FASTQs and the Genoox workbook to S3
@@ -254,7 +327,7 @@ workflow CAPTUREQC {
                 .filter { f -> f.name ==~ /.*\.f(ast)?q\.gz$/ }
                 .collect()
                 .ifEmpty([]),
-            CREATE_QC_REPORT.out.genoox_report.ifEmpty([]),
+            ch_genoox_report.ifEmpty([]),
             params.aws_upload_label ?: batch_name
         )
         ch_versions = ch_versions.mix(AWS_S3_UPLOAD.out.versions)
@@ -308,7 +381,7 @@ workflow CAPTUREQC {
     )
 
     emit:
-    qc_report      = CREATE_QC_REPORT.out.qc_report // channel: [ path(file) ]
+    qc_report      = ch_qc_report                   // channel: [ path(file) ]
     multiqc_report = MULTIQC.out.report.toList()    // channel: [ path(file) ]
     versions       = ch_versions                    // channel: [ path(file) ]
 }

@@ -17,6 +17,7 @@ include { completionSummary         } from '../../nf-core/utils_nfcore_pipeline'
 include { imNotification            } from '../../nf-core/utils_nfcore_pipeline'
 include { UTILS_NFCORE_PIPELINE     } from '../../nf-core/utils_nfcore_pipeline'
 include { UTILS_NEXTFLOW_PIPELINE   } from '../../nf-core/utils_nextflow_pipeline'
+include { INPUT_CHECK               } from '../input_check'
 
 /*
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -76,9 +77,13 @@ workflow PIPELINE_INITIALISATION {
     )
 
     //
-    // Input mastersheet (CSV/TSV), parsed by PARSE_INPUT_SAMPLESHEET in cle-mopath-nflib
+    // Input sheet (CSV/TSV, or XLSX converted to CSV), parsed by PREPARE_INPUT in cle-mopath-nflib
     //
-    ch_samplesheet = channel.fromPath(input, checkIfExists: true)
+    INPUT_CHECK (
+        input ?: []
+    )
+    ch_versions = ch_versions.mix(INPUT_CHECK.out.versions)
+    ch_samplesheet = INPUT_CHECK.out.input
 
     emit:
     samplesheet = ch_samplesheet

@@ -1,0 +1,4 @@
+id,sex,run_directory,flowcell,lanes,index
+CQ-STUB-1,female,assets/stub/demux_fastq,22GLYYLT3,3,TAATGTGTCT-GTAAGGCATA
+CQ-STUB-1,female,assets/stub/demux_fastq,22GLYYLT3,4,GGCCTTAACC-TTGGCCAAGG
+CQ-STUB-2,male,assets/stub/demux_fastq,22GLYYLT3,"3,4",ATACCAACGC-AATTGCTGCG
